@@ -1,0 +1,761 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LoveLat 回信產生器</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Sans+KR:wght@400;500;700&family=IBM+Plex+Mono:wght@500&family=Noto+Sans+Thai:wght@400;500;700&display=swap">
+<style>[hidden]{display:none!important}</style>
+<style id="appStyle">
+/* Layout: 左欄填審核結果、右欄即時產出寄出語言與中文對照兩版信件；手機寬度上下堆疊 */
+:root {
+  --bg: #f6f4f6;
+  --panel: #ffffff;
+  --fg: #231c24;
+  --muted: #6f6470;
+  --line: #e3dce3;
+  --accent: #b23a63;
+  --accent-soft: #f6e4ea;
+  --warn: #9a5b00;
+  --warn-soft: #fbf0dc;
+  --ok: #2f7a4f;
+  --font-body: "Noto Sans TC", "Noto Sans KR", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
+  --font-kr: "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #18141a; --panel: #221d24; --fg: #efe8ef; --muted: #a99da9; --line: #3a313b;
+    --accent: #e7799c; --accent-soft: #3b2230; --warn: #f0b860; --warn-soft: #3a2c16; --ok: #7cc79b;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #18141a; --panel: #221d24; --fg: #efe8ef; --muted: #a99da9; --line: #3a313b;
+  --accent: #e7799c; --accent-soft: #3b2230; --warn: #f0b860; --warn-soft: #3a2c16; --ok: #7cc79b;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 15px; line-height: 1.6;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 24px 48px;
+}
+.wrap { max-width: 1180px; margin: 0 auto; display: grid; gap: 20px; }
+header h1 { font-size: 22px; margin: 0; letter-spacing: .01em; text-wrap: balance; }
+header p { margin: 4px 0 0; color: var(--muted); font-size: 14px; }
+.grid { display: grid; grid-template-columns: minmax(0, 400px) minmax(0, 1fr); gap: 20px; align-items: start; }
+@media (max-width: 860px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px; min-width: 0; }
+.form { display: grid; gap: 18px; }
+.field { display: grid; gap: 6px; }
+.label { font-size: 12px; font-weight: 700; color: var(--muted); letter-spacing: .06em; }
+input[type=text], input[type=email], input[type=number], textarea {
+  width: 100%; font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--line);
+  border-radius: 6px; padding: 8px 10px;
+}
+textarea { resize: vertical; min-height: 60px; }
+input:focus-visible, textarea:focus-visible, button:focus-visible, .seg label:has(input:focus-visible) {
+  outline: 2px solid var(--accent); outline-offset: 2px;
+}
+.seg { display: flex; flex-wrap: wrap; gap: 6px; }
+.seg label { position: relative; cursor: pointer; }
+.seg input { position: absolute; opacity: 0; pointer-events: none; }
+.seg span { display: inline-block; padding: 6px 14px; border: 1px solid var(--line); border-radius: 999px; font-size: 14px; background: var(--bg); }
+.seg input:checked + span { background: var(--accent); border-color: var(--accent); color: var(--panel); font-weight: 500; }
+.codes { display: grid; gap: 6px; }
+.code-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; }
+.code-hit { display: flex; align-items: center; gap: 10px; cursor: pointer; min-width: 0; }
+.code-hit input { accent-color: var(--accent); margin: 0; }
+.code-row.on { border-color: var(--accent); background: var(--accent-soft); }
+.code-id { font-family: var(--font-mono); font-size: 12px; color: var(--accent); min-width: 28px; }
+.code-name { font-size: 14px; }
+.code-row input[type=number] { width: 64px; padding: 4px 6px; }
+.code-row .need { font-size: 12px; color: var(--muted); }
+.order { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 4px 3px 10px; border-radius: 999px; background: var(--accent-soft); font-size: 13px; }
+.chip button { border: 0; background: transparent; color: var(--muted); cursor: pointer; font: inherit; padding: 0 5px; border-radius: 4px; }
+.chip button:hover { color: var(--fg); }
+.btn { font: inherit; font-size: 14px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); border-radius: 6px; padding: 7px 12px; cursor: pointer; }
+.btn:hover { border-color: var(--accent); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--panel); font-weight: 500; }
+.btn.small { font-size: 12px; padding: 3px 8px; }
+.hint { font-size: 13px; color: var(--muted); margin: 0; }
+fieldset { border: 0; padding: 0; margin: 0; min-width: 0; display: grid; gap: 18px; }
+fieldset[disabled] { opacity: .45; }
+.outs { display: grid; gap: 16px; min-width: 0; }
+.notes { display: grid; gap: 6px; }
+.note { font-size: 13px; padding: 8px 12px; border-radius: 6px; background: var(--warn-soft); color: var(--warn); }
+.mail-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; }
+.mail-head h2 { font-size: 15px; margin: 0; display: flex; align-items: center; gap: 8px; }
+.badge { font-size: 11px; font-weight: 700; letter-spacing: .06em; padding: 2px 8px; border-radius: 999px; background: var(--accent); color: var(--panel); }
+.badge.ref { background: var(--line); color: var(--muted); }
+.actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.to { font-size: 13px; color: var(--muted); margin-bottom: 8px; word-break: break-all; }
+.subject { font-weight: 700; padding: 8px 0 10px; border-bottom: 1px solid var(--line); margin-bottom: 12px; }
+.body p { margin: 0 0 12px; }
+.body ol { margin: 0 0 12px; padding-left: 22px; }
+.body li { margin-bottom: 10px; }
+.mail.ko .subject, .mail.ko .body { font-family: var(--font-kr); }
+.mail.th .subject, .mail.th .body { font-family: "Noto Sans Thai", "Leelawadee UI", Tahoma, system-ui, sans-serif; line-height: 1.75; }
+.toast { font-size: 13px; color: var(--ok); min-height: 1em; }
+.toast.err { color: var(--warn); }
+#logToast { margin: 0; }
+.setup summary { cursor: pointer; font-weight: 700; }
+.setup .field, .setup .actions, .setup .hint { margin-top: 12px; }
+.setup .toast { margin: 10px 0 0; }
+.foot { font-size: 12px; color: var(--muted); }
+.exports { margin-top: 12px; align-items: center; }
+@media (prefers-reduced-motion: no-preference) { .code-row, .btn { transition: border-color .15s, background .15s; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>LoveLat 回信產生器 (四語言)</h1>
+    <p>選好審核結果和建議，右邊會組好寄出語言和中文對照兩版信件，按複製後貼進信件即可，粗體和編號會保留。</p>
+    <div class="actions exports" id="exports" hidden="">
+      <button type="button" class="btn small" id="dlHtml">下載這個工具（HTML）</button>
+      <span class="toast" id="exportToast" aria-live="polite"></span>
+    </div>
+  </header>
+
+  <details class="panel setup" id="sheetSetup" hidden="">
+    <summary>試算表連線設定（離線版用）</summary>
+    <p class="hint">在「LoveLat 審核回信紀錄」部署 Apps Script 後，把網址和密碼貼在這裡。設定會存在這台電腦的瀏覽器，只要設定一次。</p>
+    <div class="field">
+      <label class="label" for="hookUrl">APPS SCRIPT 網址</label>
+      <input type="text" id="hookUrl" placeholder="https://script.google.com/macros/s/……/exec">
+    </div>
+    <div class="field">
+      <label class="label" for="hookToken">密碼</label>
+      <input type="text" id="hookToken">
+    </div>
+    <div class="actions"><button type="button" class="btn primary" id="hookSave">儲存並測試連線</button></div>
+    <p class="toast" id="hookToast" aria-live="polite"></p>
+  </details>
+
+  <div class="grid">
+    <form class="panel form" id="form" autocomplete="off">
+      <div class="field">
+        <label class="label" for="email">收件人 EMAIL</label>
+        <input type="email" id="email" placeholder="user@naver.com">
+      </div>
+
+      <div class="field">
+        <span class="label">寄出語言</span>
+        <div class="seg" role="radiogroup" aria-label="寄出語言">
+          <label><input type="radio" name="lang" id="lang-zh" value="zh"><span>中文</span></label>
+          <label><input type="radio" name="lang" id="lang-ko" value="ko" checked=""><span>韓文</span></label>
+          <label><input type="radio" name="lang" id="lang-th" value="th"><span>泰文</span></label>
+          <label><input type="radio" name="lang" id="lang-en" value="en"><span>英文</span></label>
+        </div>
+      </div>
+
+      <div class="field">
+        <span class="label">審核結果</span>
+        <div class="seg" role="radiogroup" aria-label="審核結果">
+          <label><input type="radio" name="result" id="res-pass" value="pass"><span>通過</span></label>
+          <label><input type="radio" name="result" id="res-adjust" value="adjust" checked=""><span>通過・需調整</span></label>
+          <label><input type="radio" name="result" id="res-fail" value="fail"><span>未通過</span></label>
+        </div>
+      </div>
+
+      <fieldset id="adjustSet">
+        <div class="field">
+          <span class="label">想吸引的對象</span>
+          <div class="seg" role="radiogroup" aria-label="對象">
+            <label><input type="radio" name="target" id="tg-f" value="f" checked=""><span>女性</span></label>
+            <label><input type="radio" name="target" id="tg-m" value="m"><span>男性</span></label>
+            <label><input type="radio" name="target" id="tg-n" value="n"><span>不指定</span></label>
+          </div>
+        </div>
+
+        <div class="field">
+          <span class="label">照片建議（點選順序＝信中順序）</span>
+          <div class="codes" id="codes"></div>
+        </div>
+
+        <div class="field" id="orderField">
+          <span class="label">目前順序</span>
+          <div class="order" id="order"></div>
+        </div>
+
+      </fieldset>
+
+      <div class="actions">
+        <button type="button" class="btn primary" id="logNext" hidden="">記錄到試算表，換下一位</button>
+        <button type="button" class="btn" id="reset">只清空，不記錄</button>
+      </div>
+      <p class="toast" id="logToast" aria-live="polite"></p>
+    </form>
+
+    <div class="outs">
+      <div class="notes" id="notes"></div>
+      <section class="panel mail" id="mail-ko"></section>
+      <section class="panel mail" id="mail-zh"></section>
+      <section class="panel mail" id="mail-th" hidden=""></section>
+      <section class="panel mail" id="mail-en" hidden=""></section>
+      <p class="foot">建議文案來自「LoveLat 照片審核回信資料庫」2026-11-04 版。資料庫更新後，這個工具要重新發布才會同步。按「記錄到試算表」會把這位用戶寫進「LoveLat 審核回信紀錄」的下一列，「已寄出」欄留給你寄出後自己勾。下載的離線版要先在上方「試算表連線設定」貼上 Apps Script 網址和密碼。</p>
+    </div>
+  </div>
+</div>
+<script id="app">
+// 開頁當下先留一份乾淨的原始碼，下載離線版時用它重組，避免帶到線上環境的設定
+const APP_SRC = document.currentScript ? document.currentScript.textContent : "";
+const WRAP_SRC = document.querySelector(".wrap").outerHTML;
+const TARGET = {
+  f: { zh: "女性使用者", ko: "여성 회원분들", th: "สมาชิกผู้หญิง", en: "female members" },
+  m: { zh: "男性使用者", ko: "남성 회원분들", th: "สมาชิกผู้ชาย", en: "male members" },
+  n: { zh: "其他使用者", ko: "다른 회원분들", th: "สมาชิกคนอื่นๆ", en: "other members" }
+};
+
+const CODES = [
+  { id: "P1", name: "笑容照改當主照", needN: true, koOk: true,
+    zh: { t: "建議將第{n}張（帶有笑容）的照片調至第一張", e: "😊", b: "第一張照片是決定{對象}對你第一印象的關鍵。自然流露的微笑不僅能大幅提升親切感，也能提高對方點開你檔案細看的意願喔！" },
+    ko: { t: "{n}번째 사진(웃고 계신 사진)을 첫 번째로 옮겨 보세요", e: "😊", b: "첫 번째 사진은 {대상}이 회원님에 대한 첫인상을 결정하는 가장 중요한 요소입니다. 자연스러운 미소는 친근감을 크게 높여줄 뿐 아니라, 상대방이 회원님의 프로필을 자세히 살펴보고 싶게 만들어 준답니다!" } },
+  { id: "P2", name: "增加動作與情境的多樣性", koOk: true,
+    zh: { t: "增加照片動作與情境的多樣性", e: "🤹‍♀️", b: "建議將後續幾張照片替換成不同姿勢、動作或拍照角度，或者將其中一張換成戶外旅遊照片。豐富的照片風格能展現你多面向的魅力，讓對方對你產生更多興趣！" },
+    ko: { t: "사진 속 동작과 상황을 더 다양하게 구성해 보세요", e: "🤹‍♀️", b: "이어지는 사진들을 다른 포즈나 동작, 촬영 각도의 사진으로 바꾸시거나, 그중 한 장을 야외 여행 사진으로 교체하시는 것을 추천드립니다. 다채로운 분위기의 사진은 회원님의 여러 가지 매력을 보여주어, 상대방이 회원님에게 더 큰 관심을 갖게 해줄 거예요!" } },
+  { id: "P3", name: "加一張全身照",
+    zh: { t: "加入一張全身照", e: "👟", b: "只有臉部特寫時，對方很難想像你的整體樣子。一張自然的全身照能讓人更快建立完整印象，也更有安全感！" },
+    ko: { t: "전신 사진을 한 장 추가해 보세요", e: "👟", b: "얼굴 위주의 사진만 있으면 상대방이 회원님의 전체적인 모습을 상상하기 어려워요. 자연스러운 전신 사진 한 장이 있으면 첫인상이 더 또렷해지고 신뢰감도 높아진답니다!" } },
+  { id: "P4", name: "減少濾鏡與美顏",
+    zh: { t: "減少濾鏡與美顏效果", e: "📷", b: "濾鏡太重容易讓見面時的落差變大，反而降低信任感。保留自然膚色與光線的照片，會讓人覺得更真誠、更好親近！" },
+    ko: { t: "필터와 보정을 조금 줄여 보세요", e: "📷", b: "보정이 강한 사진은 실제로 만났을 때 차이가 느껴질 수 있어 오히려 신뢰감을 낮출 수 있어요. 자연스러운 피부 톤과 빛이 살아 있는 사진이 더 진솔하고 편안한 인상을 준답니다!" } },
+  { id: "P5", name: "光線暗或畫質模糊", needN: true,
+    zh: { t: "將第{n}張換成光線充足、畫質清晰的照片", e: "☀️", b: "光線偏暗或模糊的照片不容易看清你的樣子。白天在窗邊或戶外用自然光拍，效果通常最好！" },
+    ko: { t: "{n}번째 사진을 밝고 선명한 사진으로 바꿔 보세요", e: "☀️", b: "어둡거나 흐릿한 사진은 회원님의 모습을 알아보기 어려워요. 낮에 창가나 야외의 자연광에서 찍으면 가장 좋은 결과를 얻을 수 있답니다!" } },
+  { id: "P6", name: "主照臉被遮住（墨鏡、口罩、帽子）",
+    zh: { t: "第一張照片建議露出完整臉部", e: "🙂", b: "墨鏡、口罩或帽子遮住臉時，對方很難判斷第一印象。主照建議選一張五官清楚的照片，遮臉的照片可以放在後面當生活照！" },
+    ko: { t: "첫 번째 사진은 얼굴이 잘 보이는 사진으로 골라 보세요", e: "🙂", b: "선글라스나 마스크, 모자로 얼굴이 가려지면 상대방이 첫인상을 판단하기 어려워요. 대표 사진은 이목구비가 선명한 사진으로 하시고, 얼굴이 가려진 사진은 뒤쪽에 일상 사진으로 활용해 보세요!" } },
+  { id: "P7", name: "主照是多人合照",
+    zh: { t: "主照建議使用單人照", e: "👤", b: "多人合照容易讓對方分不出哪一位是你。第一張放單人照、合照留在後面，還能順便展現你的社交生活！" },
+    ko: { t: "대표 사진은 단독 사진으로 설정해 보세요", e: "👤", b: "여러 명이 함께 찍은 사진은 어느 분이 회원님인지 헷갈릴 수 있어요. 첫 번째 사진은 혼자 나온 사진으로, 단체 사진은 뒤쪽에 두시면 회원님의 활발한 일상도 함께 보여줄 수 있답니다!" } },
+  { id: "P8", name: "加入興趣生活照",
+    zh: { t: "加入一張展現興趣的生活照", e: "🎾", b: "運動、旅行、做菜，或任何你喜歡的事都可以。興趣照片能自然製造聊天話題，讓對方更容易開口認識你！" },
+    ko: { t: "취미가 드러나는 일상 사진을 추가해 보세요", e: "🎾", b: "운동, 여행, 요리 등 회원님이 좋아하는 것이라면 무엇이든 좋아요. 취미 사진은 자연스럽게 대화 주제를 만들어 주어, 상대방이 먼저 말을 걸기 쉬워진답니다!" } },
+  { id: "P9", name: "全是自拍",
+    zh: { t: "加入幾張別人幫你拍的照片", e: "📸", b: "全部都是自拍時，角度和距離容易重複。請朋友幫忙拍幾張不同距離的照片，檔案看起來會更自然、更有層次！" },
+    ko: { t: "다른 사람이 찍어 준 사진도 추가해 보세요", e: "📸", b: "모두 셀카로만 구성되면 각도와 거리가 비슷해 보이기 쉬워요. 친구에게 다양한 거리에서 몇 장 찍어 달라고 부탁해 보시면 프로필이 훨씬 자연스럽고 풍성해 보인답니다!" } },
+  { id: "P10", name: "照片太少",
+    zh: { t: "建議將照片補到至少 4 張", e: "🖼️", b: "照片太少時，對方比較難認識你的不同面向。多幾張不同場景的照片，能提高對方點開細看的意願！" },
+    ko: { t: "사진을 최소 4장 이상으로 채워 보세요", e: "🖼️", b: "사진이 적으면 상대방이 회원님의 다양한 모습을 알기 어려워요. 여러 장면의 사진을 더하면 상대방이 프로필을 자세히 살펴볼 가능성이 훨씬 높아진답니다!" } },
+  { id: "P11", name: "首張背景雜亂",
+    zh: { t: "首張照片建議換成背景乾淨的照片", e: "🌿", b: "背景太雜亂時，{對象}的視線很容易被分散。換成乾淨簡單的背景，能讓對方一眼就把注意力放在你身上，第一印象也會更清爽喔！" },
+    ko: { t: "첫 번째 사진은 배경이 깔끔한 사진으로 바꿔 보세요", e: "🌿", b: "배경이 복잡하면 {대상}의 시선이 분산되기 쉬워요. 깔끔하고 단순한 배경의 사진으로 바꾸시면 상대방이 한눈에 회원님에게 집중할 수 있고, 첫인상도 훨씬 산뜻해진답니다!" } },
+  { id: "P12", name: "首張不是清楚的正臉（側臉、背影、距離太遠）",
+    zh: { t: "首張照片建議使用清晰的正臉照", e: "🌟", b: "側臉、背影或距離太遠的照片，對方不容易看清你的樣子。第一張放一張五官清楚的正面照，能讓{對象}更快認識你，也更有信任感！" },
+    ko: { t: "첫 번째 사진은 얼굴이 선명하게 나온 정면 사진으로 해 보세요", e: "🌟", b: "옆모습이나 뒷모습, 멀리서 찍은 사진은 상대방이 회원님의 모습을 알아보기 어려워요. 첫 번째 사진에 이목구비가 또렷한 정면 사진을 두시면 {대상}이 회원님을 더 빨리 알아갈 수 있고 신뢰감도 높아진답니다!" } }
+];
+
+// 泰文建議（{對象} 依「想吸引的對象」代入泰文稱呼）
+const TH = {
+  P1: { t: "ลองย้ายรูปที่ {n} (รูปที่คุณยิ้ม) ขึ้นมาเป็นรูปแรก", e: "😊", b: "รูปแรกคือสิ่งที่กำหนดความประทับใจแรกที่{對象}มีต่อคุณ รอยยิ้มที่เป็นธรรมชาติไม่เพียงทำให้ดูเป็นมิตรขึ้นมาก แต่ยังทำให้อีกฝ่ายอยากกดเข้ามาดูโปรไฟล์ของคุณมากขึ้นด้วยค่ะ!" },
+  P2: { t: "ลองเพิ่มความหลากหลายของท่าทางและบรรยากาศในรูป", e: "🤹‍♀️", b: "ลองเปลี่ยนรูปถัดๆ ไปเป็นรูปที่มีท่าทาง การเคลื่อนไหว หรือมุมกล้องที่ต่างกัน หรือเปลี่ยนสักรูปเป็นรูปเที่ยวกลางแจ้ง รูปที่หลากหลายช่วยแสดงเสน่ห์หลายด้านของคุณ และทำให้อีกฝ่ายสนใจคุณมากขึ้นค่ะ!" },
+  P3: { t: "ลองเพิ่มรูปเต็มตัวสัก 1 รูป", e: "👟", b: "ถ้ามีแต่รูปหน้าใกล้ๆ อีกฝ่ายจะนึกภาพรวมของคุณได้ยาก รูปเต็มตัวที่เป็นธรรมชาติสักรูปช่วยให้คนอื่นเห็นภาพคุณได้ครบขึ้น และรู้สึกไว้ใจมากขึ้นค่ะ!" },
+  P4: { t: "ลองลดฟิลเตอร์และการรีทัชลงหน่อย", e: "📷", b: "รูปที่ใช้ฟิลเตอร์หนักอาจทำให้ดูต่างจากตัวจริงตอนเจอกัน และกลับทำให้ความน่าเชื่อถือลดลง รูปที่คงสีผิวและแสงตามธรรมชาติจะดูจริงใจและเข้าถึงง่ายกว่าค่ะ!" },
+  P5: { t: "ลองเปลี่ยนรูปที่ {n} เป็นรูปที่แสงสว่างและคมชัด", e: "☀️", b: "รูปที่มืดหรือเบลอทำให้มองเห็นหน้าคุณได้ไม่ชัด ถ่ายตอนกลางวันริมหน้าต่างหรือกลางแจ้งด้วยแสงธรรมชาติจะได้ผลดีที่สุดค่ะ!" },
+  P6: { t: "ลองใช้รูปที่เห็นใบหน้าชัดเจนเป็นรูปแรก", e: "🙂", b: "เมื่อแว่นกันแดด หน้ากาก หรือหมวกบังหน้า อีกฝ่ายจะตัดสินความประทับใจแรกได้ยาก แนะนำให้ใช้รูปที่เห็นหน้าชัดเป็นรูปหลัก ส่วนรูปที่บังหน้าเก็บไว้ด้านหลังเป็นรูปไลฟ์สไตล์ได้ค่ะ!" },
+  P7: { t: "ลองใช้รูปเดี่ยวเป็นรูปหลัก", e: "👤", b: "รูปหมู่ทำให้อีกฝ่ายแยกไม่ออกว่าคนไหนคือคุณ ใส่รูปเดี่ยวเป็นรูปแรก แล้วเก็บรูปหมู่ไว้ด้านหลัง ยังช่วยโชว์ชีวิตสังคมของคุณได้ด้วยค่ะ!" },
+  P8: { t: "ลองเพิ่มรูปไลฟ์สไตล์ที่แสดงงานอดิเรกของคุณ", e: "🎾", b: "จะเป็นการออกกำลังกาย ท่องเที่ยว ทำอาหาร หรืออะไรที่คุณชอบก็ได้ รูปงานอดิเรกช่วยสร้างหัวข้อสนทนาได้อย่างเป็นธรรมชาติ ทำให้อีกฝ่ายทักคุณได้ง่ายขึ้นค่ะ!" },
+  P9: { t: "ลองเพิ่มรูปที่คนอื่นถ่ายให้สักหน่อย", e: "📸", b: "ถ้าเป็นเซลฟี่ทั้งหมด มุมและระยะจะดูซ้ำๆ กัน ลองให้เพื่อนช่วยถ่ายรูปในระยะต่างๆ สักหน่อย โปรไฟล์จะดูเป็นธรรมชาติและมีมิติมากขึ้นค่ะ!" },
+  P10: { t: "ลองเพิ่มรูปให้มีอย่างน้อย 4 รูป", e: "🖼️", b: "ถ้ารูปน้อยเกินไป อีกฝ่ายจะรู้จักมุมต่างๆ ของคุณได้ยาก การเพิ่มรูปจากหลายสถานการณ์ช่วยให้คนอยากกดเข้ามาดูโปรไฟล์ของคุณมากขึ้นค่ะ!" },
+  P11: { t: "ลองเปลี่ยนรูปแรกเป็นรูปที่พื้นหลังสะอาดตา", e: "🌿", b: "ถ้าพื้นหลังรกเกินไป สายตาของ{對象}จะถูกดึงไปที่อื่นได้ง่าย การเปลี่ยนเป็นพื้นหลังที่เรียบง่ายช่วยให้อีกฝ่ายโฟกัสที่ตัวคุณได้ทันที และทำให้ความประทับใจแรกดูสดใสขึ้นค่ะ!" },
+  P12: { t: "ลองใช้รูปหน้าตรงที่ชัดเจนเป็นรูปแรก", e: "🌟", b: "รูปด้านข้าง รูปหันหลัง หรือรูปที่ถ่ายไกลเกินไป ทำให้อีกฝ่ายมองเห็นหน้าคุณได้ไม่ชัด ใส่รูปหน้าตรงที่เห็นหน้าชัดเป็นรูปแรก จะช่วยให้{對象}รู้จักคุณได้เร็วขึ้นและรู้สึกไว้ใจมากขึ้นค่ะ!" }
+};
+CODES.forEach(c => { c.th = TH[c.id]; });
+
+// 英文建議（{對象} 依「想吸引的對象」代入英文稱呼）
+const EN = {
+  P1: { t: "Try moving photo #{n} (the one where you're smiling) to the first spot", e: "😊", b: "Your first photo shapes the first impression {對象} have of you. A natural smile makes you look far more approachable and makes people more likely to tap into your profile!" },
+  P2: { t: "Try adding more variety in poses and settings", e: "🤹‍♀️", b: "Consider swapping some of your later photos for ones with different poses, movements or camera angles, or replacing one with an outdoor travel photo. A mix of styles shows different sides of you and makes people more curious about you!" },
+  P3: { t: "Try adding a full-body photo", e: "👟", b: "With only close-ups, it's hard for others to picture what you look like overall. One natural full-body photo helps people form a complete impression and feel more at ease!" },
+  P4: { t: "Try toning down filters and retouching", e: "📷", b: "Heavy filters can make the difference more noticeable when you meet in person, which can actually lower trust. Photos with natural skin tones and lighting come across as more genuine and approachable!" },
+  P5: { t: "Try replacing photo #{n} with a brighter, sharper one", e: "☀️", b: "Dark or blurry photos make it hard to see what you look like. Taking photos by a window or outdoors in natural daylight usually works best!" },
+  P6: { t: "Make sure your face is fully visible in your first photo", e: "🙂", b: "When sunglasses, a mask or a hat cover your face, it's hard for others to form a first impression. Choose a main photo where your features are clear, and keep the covered-face shots further back as lifestyle photos!" },
+  P7: { t: "Try using a solo photo as your main photo", e: "👤", b: "In group photos, people can't tell which one is you. Put a solo photo first and keep group shots further back, where they can show off your social life too!" },
+  P8: { t: "Try adding a lifestyle photo that shows your hobbies", e: "🎾", b: "Sports, travel, cooking, or anything you love works. Hobby photos naturally spark conversation and make it easier for others to say hi!" },
+  P9: { t: "Try adding a few photos taken by someone else", e: "📸", b: "When every photo is a selfie, the angles and distances start to look the same. Ask a friend to take a few shots from different distances, and your profile will look more natural and well-rounded!" },
+  P10: { t: "Try adding photos until you have at least 4", e: "🖼️", b: "With too few photos, it's hard for others to see different sides of you. Adding photos from a few different settings makes people more likely to check out your profile!" },
+  P11: { t: "Try switching your first photo to one with a clean background", e: "🌿", b: "A cluttered background can distract {對象} from you. A clean, simple background lets people focus on you right away and gives a fresher first impression!" },
+  P12: { t: "Try using a clear, front-facing photo as your first photo", e: "🌟", b: "Side profiles, photos from behind or shots taken from too far away make it hard to see your face. Putting a clear, front-facing photo first helps {對象} get to know you faster and builds more trust!" }
+};
+CODES.forEach(c => { c.en = EN[c.id]; });
+
+const LIST = "{LIST}";
+const TPL = {
+  zh: {
+    pass: { s: "LoveLat 戀愛緯度- 真人驗證 審核結果： 通過🎉", p: [
+      "你好！", "恭喜你成功通過 LoveLat 真人驗證！",
+      "為了幫助你打造更有吸引力的個人檔案，讓其他使用者更容易認識你，我們整理了照片優化的小建議，提供你參考：",
+      "<b>你的照片整體拍得很棒！😊</b> 目前的照片已經很有個人特色，也能自然地展現你的魅力，暫時沒有特別需要調整的地方喔！",
+      "建議你可以每 <b>2～3 個月定期更新照片</b>，分享近期的生活點滴，讓其他使用者看見不同面向的你！",
+      "<b>✨小提醒：</b> 不需要刻意追求完美，最重要的是透過照片展現真實的自己與生活中的不同面貌。希望這些小建議能幫助你打造更有吸引力的個人檔案，在 LoveLat 遇見更多值得認識、彼此欣賞的人！",
+      "祝你在 LoveLat 有愉快的交流體驗！" ] },
+    adjust: { s: "LoveLat 戀愛緯度- 真人驗證 審核結果： 通過🎉", p: [
+      "你好！", "恭喜你成功通過 LoveLat 真人驗證！",
+      "為了幫助你打造更有吸引力的個人檔案，讓其他使用者更容易認識你，我們整理了照片優化的小建議，提供你參考：",
+      LIST,
+      "<b>✨小提醒：</b> 不需要刻意追求完美，最重要的是透過照片展現真實的自己與生活中的不同面貌。希望這些小建議能幫助你打造更有吸引力的個人檔案，在 LoveLat 遇見更多值得認識、彼此欣賞的人！",
+      "祝你在 LoveLat 有愉快的交流體驗！" ] },
+    fail: { s: "LoveLat 戀愛緯度- 真人驗證 審核結果： 未通過", p: [
+      "您好😊", "感謝您使用 LoveLat！", "很抱歉，您的真人驗證目前未能通過審核。",
+      "為了維護平台的真實性與安全性，並保障所有使用者的交友體驗，LoveLat 要求個人檔案皆須使用使用者本人的真實照片。",
+      "<b>審核結果：需重新審核</b>",
+      "由於目前上傳的照片無法清晰辨識為本人（例如：使用風景/寵物照片），導致系統未能順利通過比對。",
+      "再麻煩您回到 App 重新上傳一張清晰的個人正面照片，以便我們將您的真人驗證影片與照片進行比對，盡快為您完成審核。",
+      "感謝您的配合與理解！" ] }
+  },
+  ko: {
+    pass: { s: "LoveLat - 실물 인증 심사 결과: 승인🎉", p: [
+      "안녕하세요!", "LoveLat 실물 인증을 성공적으로 완료하신 것을 축하드립니다!",
+      "더욱 매력적인 프로필을 만들고 다른 회원분들이 회원님을 더 쉽게 알아갈 수 있도록, 사진 개선에 도움이 될 만한 몇 가지 팁을 준비했습니다.",
+      "<b>전체적으로 사진을 정말 잘 찍으셨어요!😊</b> 현재 사진에는 회원님만의 개성이 잘 드러나고, 자연스럽게 매력을 보여주고 있어 특별히 수정할 부분은 없습니다!",
+      "다만, <b>2~3개월마다 정기적으로 프로필 사진을 업데이트</b>하여 최근의 일상을 공유해 보시는 것을 추천드립니다. 이를 통해 다른 회원분들에게 회원님의 다양한 매력을 보여줄 수 있습니다!",
+      "<b>✨작은 팁:</b> 완벽한 사진을 추구하기보다는, 사진을 통해 있는 그대로의 자신과 일상 속 다양한 모습을 자연스럽게 보여주는 것이 가장 중요합니다.",
+      "이번에 드린 작은 팁들이 회원님의 프로필을 더욱 매력적으로 만드는 데 도움이 되기를 바랍니다. LoveLat에서 서로를 알아가고, 서로의 매력을 발견할 수 있는 소중한 인연을 만나시길 바랍니다!",
+      "LoveLat에서 즐겁고 행복한 소통을 이어가시길 바랍니다!" ] },
+    adjust: { s: "LoveLat - 실물 인증 심사 결과: 승인🎉", p: [
+      "안녕하세요!", "LoveLat 실물 인증을 성공적으로 완료하신 것을 축하드립니다!",
+      "더 매력적인 프로필로 다른 회원분들이 회원님을 더 쉽게 알아갈 수 있도록, 사진 개선을 위한 몇 가지 팁을 정리해 드렸습니다.",
+      LIST,
+      "<b>✨작은 팁:</b> 완벽한 사진을 찍으려고 노력하기보다는, 사진을 통해 있는 그대로의 자신과 일상 속 다양한 모습을 자연스럽게 보여주는 것이 가장 중요합니다.",
+      "이번에 드린 작은 팁들이 회원님의 프로필을 더욱 매력적으로 만드는 데 도움이 되기를 바랍니다. LoveLat에서 서로를 알아가고, 서로의 매력을 발견할 수 있는 소중한 인연을 만나시길 바랍니다!",
+      "LoveLat에서 즐겁고 행복한 소통을 이어가시길 바랍니다!" ] },
+    fail: { s: "LoveLat - 실물 인증 심사 결과: 미승인", p: [
+      "안녕하세요.", "LoveLat을 이용해 주셔서 감사합니다!",
+      "죄송하지만, 회원님의 실물 인증이 이번 심사에서 승인되지 않았습니다.",
+      "LoveLat은 플랫폼의 신뢰성과 안전을 지키고 모든 회원분들이 안심하고 만남을 이어갈 수 있도록, 프로필에 반드시 본인의 실제 사진을 사용하도록 하고 있습니다.",
+      "<b>심사 결과: 재심사 필요</b>",
+      "현재 업로드하신 사진으로는 본인 여부를 명확하게 확인하기 어려워(예: 풍경이나 반려동물 사진 사용), 시스템 대조가 정상적으로 완료되지 않았습니다.",
+      "번거로우시겠지만 앱에서 얼굴이 선명하게 나온 정면 사진을 한 장 다시 업로드해 주세요. 실물 인증 영상과 사진을 대조하여 최대한 빠르게 심사를 완료해 드리겠습니다.",
+      "협조해 주셔서 감사합니다!" ] }
+  },
+  th: {
+    pass: { s: "LoveLat - ผลการยืนยันตัวจริง: ผ่าน🎉", p: [
+      "สวัสดีค่ะ!", "ยินดีด้วยค่ะ คุณผ่านการยืนยันตัวจริงของ LoveLat เรียบร้อยแล้ว!",
+      "เพื่อช่วยให้โปรไฟล์ของคุณน่าสนใจยิ่งขึ้น และให้สมาชิกคนอื่นๆ ทำความรู้จักคุณได้ง่ายขึ้น เราได้รวบรวมเคล็ดลับการปรับรูปภาพมาให้คุณลองพิจารณาค่ะ",
+      "<b>รูปของคุณถ่ายออกมาได้ดีมากเลยค่ะ!😊</b> รูปตอนนี้แสดงความเป็นตัวคุณได้ชัดเจน และสื่อเสน่ห์ของคุณออกมาอย่างเป็นธรรมชาติ ยังไม่มีส่วนไหนที่ต้องปรับเป็นพิเศษค่ะ!",
+      "แนะนำให้<b>อัปเดตรูปทุก 2–3 เดือน</b> เพื่อแชร์ช่วงเวลาล่าสุดในชีวิต ให้สมาชิกคนอื่นๆ ได้เห็นมุมต่างๆ ของคุณนะคะ!",
+      "<b>✨เคล็ดลับเล็กๆ:</b> ไม่จำเป็นต้องพยายามให้รูปออกมาสมบูรณ์แบบ สิ่งสำคัญที่สุดคือการแสดงตัวตนที่แท้จริงและมุมต่างๆ ในชีวิตของคุณผ่านรูปภาพ หวังว่าเคล็ดลับเหล่านี้จะช่วยให้โปรไฟล์ของคุณน่าสนใจยิ่งขึ้น และได้พบกับคนที่น่ารู้จักและชื่นชมกันและกันบน LoveLat นะคะ!",
+      "ขอให้คุณสนุกกับการพูดคุยบน LoveLat ค่ะ!" ] },
+    adjust: { s: "LoveLat - ผลการยืนยันตัวจริง: ผ่าน🎉", p: [
+      "สวัสดีค่ะ!", "ยินดีด้วยค่ะ คุณผ่านการยืนยันตัวจริงของ LoveLat เรียบร้อยแล้ว!",
+      "เพื่อช่วยให้โปรไฟล์ของคุณน่าสนใจยิ่งขึ้น และให้สมาชิกคนอื่นๆ ทำความรู้จักคุณได้ง่ายขึ้น เราได้รวบรวมเคล็ดลับการปรับรูปภาพมาให้คุณลองพิจารณาค่ะ",
+      LIST,
+      "<b>✨เคล็ดลับเล็กๆ:</b> ไม่จำเป็นต้องพยายามให้รูปออกมาสมบูรณ์แบบ สิ่งสำคัญที่สุดคือการแสดงตัวตนที่แท้จริงและมุมต่างๆ ในชีวิตของคุณผ่านรูปภาพ หวังว่าเคล็ดลับเหล่านี้จะช่วยให้โปรไฟล์ของคุณน่าสนใจยิ่งขึ้น และได้พบกับคนที่น่ารู้จักและชื่นชมกันและกันบน LoveLat นะคะ!",
+      "ขอให้คุณสนุกกับการพูดคุยบน LoveLat ค่ะ!" ] },
+    fail: { s: "LoveLat - ผลการยืนยันตัวจริง: ไม่ผ่าน", p: [
+      "สวัสดีค่ะ😊", "ขอบคุณที่ใช้งาน LoveLat ค่ะ!",
+      "ขออภัยค่ะ การยืนยันตัวจริงของคุณยังไม่ผ่านการตรวจสอบในครั้งนี้",
+      "เพื่อรักษาความน่าเชื่อถือและความปลอดภัยของแพลตฟอร์ม รวมถึงประสบการณ์การหาเพื่อนของสมาชิกทุกคน LoveLat กำหนดให้ทุกโปรไฟล์ต้องใช้รูปจริงของเจ้าของบัญชีเท่านั้น",
+      "<b>ผลการตรวจสอบ: ต้องตรวจสอบใหม่</b>",
+      "เนื่องจากรูปที่อัปโหลดในขณะนี้ไม่สามารถยืนยันได้ชัดเจนว่าเป็นตัวคุณ (เช่น ใช้รูปวิวหรือรูปสัตว์เลี้ยง) ระบบจึงไม่สามารถเปรียบเทียบได้สำเร็จ",
+      "รบกวนกลับไปที่แอปและอัปโหลดรูปหน้าตรงที่ชัดเจนของคุณใหม่อีก 1 รูป เพื่อให้เราเปรียบเทียบกับวิดีโอยืนยันตัวจริงของคุณ และดำเนินการตรวจสอบให้เสร็จโดยเร็วที่สุดค่ะ",
+      "ขอบคุณสำหรับความร่วมมือและความเข้าใจค่ะ!" ] }
+  },
+  en: {
+    pass: { s: "LoveLat - Real-Person Verification Result: Approved🎉", p: [
+      "Hi there!", "Congratulations! You've successfully completed LoveLat's real-person verification!",
+      "To help you create a more attractive profile and make it easier for other members to get to know you, we've put together a few photo tips for you:",
+      "<b>Your photos look great overall!😊</b> They already show your personality and bring out your charm naturally, so there's nothing in particular you need to change right now!",
+      "We recommend <b>updating your photos every 2–3 months</b> to share what's been happening in your life, so other members can see different sides of you!",
+      "<b>✨Quick tip:</b> There's no need to aim for perfect photos. What matters most is showing the real you and the different sides of your life. We hope these tips help you build a more attractive profile and meet people on LoveLat who are worth getting to know and who appreciate you as much as you appreciate them!",
+      "Enjoy connecting with people on LoveLat!" ] },
+    adjust: { s: "LoveLat - Real-Person Verification Result: Approved🎉", p: [
+      "Hi there!", "Congratulations! You've successfully completed LoveLat's real-person verification!",
+      "To help you create a more attractive profile and make it easier for other members to get to know you, we've put together a few photo tips for you:",
+      LIST,
+      "<b>✨Quick tip:</b> There's no need to aim for perfect photos. What matters most is showing the real you and the different sides of your life. We hope these tips help you build a more attractive profile and meet people on LoveLat who are worth getting to know and who appreciate you as much as you appreciate them!",
+      "Enjoy connecting with people on LoveLat!" ] },
+    fail: { s: "LoveLat - Real-Person Verification Result: Not Approved", p: [
+      "Hello😊", "Thank you for using LoveLat!",
+      "We're sorry, but your real-person verification was not approved this time.",
+      "To keep our platform authentic and safe, and to protect every member's dating experience, LoveLat requires all profiles to use real photos of the account owner.",
+      "<b>Result: Re-review required</b>",
+      "The photos currently uploaded don't clearly show that they are you (for example, scenery or pet photos), so our system couldn't complete the match.",
+      "Please go back to the app and upload one clear, front-facing photo of yourself. We'll compare it with your verification video and complete the review as soon as possible.",
+      "Thank you for your cooperation and understanding!" ] }
+  }
+};
+
+// 範例狀態：一位韓國女性用戶，調整信，兩條代碼
+let selected = ["P1", "P3"];
+const nums = { P1: "4" };
+
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const strip = (h) => h.replace(/<br>/g, "\n").replace(/<[^>]+>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
+const val = (name) => document.querySelector(`input[name=${name}]:checked`).value;
+
+function renderCodes() {
+  $("#codes").innerHTML = CODES.map(c => {
+    const on = selected.includes(c.id);
+    return `<div class="code-row${on ? " on" : ""}">
+      <label for="cb-${c.id}" class="code-hit">
+        <input type="checkbox" id="cb-${c.id}" data-code="${c.id}" ${on ? "checked" : ""}>
+        <span class="code-id">${c.id}</span>
+        <span class="code-name">${esc(c.name)}</span>
+      </label>
+      ${c.needN ? `<span class="need">第 <input type="number" min="1" max="20" id="n-${c.id}" data-n="${c.id}" value="${esc(nums[c.id] || "")}" aria-label="${c.id} 照片序號"> 張</span>` : "<span></span>"}
+    </div>`;
+  }).join("");
+}
+
+function renderOrder() {
+  const items = selected.map((id, i) => {
+    const c = CODES.find(x => x.id === id);
+    return `<span class="chip">${i + 1}. ${id} ${esc(c.name)}
+      <button type="button" data-up="${i}" aria-label="往前移" ${i === 0 ? "disabled" : ""}>↑</button>
+      <button type="button" data-del="${id}" aria-label="移除">✕</button></span>`;
+  });
+  $("#order").innerHTML = items.length ? items.join("") : `<span class="hint">還沒選任何代碼建議</span>`;
+}
+
+
+function fill(s, lang) {
+  const t = TARGET[val("target")][lang];
+  return s.replace(/\{對象\}/g, t).replace(/\{대상\}/g, t);
+}
+
+function items(lang, notes) {
+  const out = [];
+  selected.forEach(id => {
+    const c = CODES.find(x => x.id === id);
+    const d = c[lang];
+    let n = nums[id];
+    if (c.needN && !n) { n = "＿"; if (lang === "zh") notes.push(`${id} 需要填照片序號。`); }
+    const sub = (s) => fill(s.replace(/\{n\}/g, n), lang);
+    out.push({ t: esc(sub(d.t)), e: d.e, b: esc(sub(d.b)) });
+  });
+  return out;
+}
+
+function listHTML(its) {
+  if (!its.length) return { h: `<p>（尚未選擇建議）</p>`, t: "（尚未選擇建議）" };
+  const one = (x) => `<b>${x.t}</b>${x.e}${x.b ? "<br>" + x.b : ""}`;
+  if (its.length === 1) return { h: `<p>${one(its[0])}</p>`, t: strip(one(its[0])) };
+  return {
+    h: `<ol>${its.map(x => `<li>${one(x)}</li>`).join("")}</ol>`,
+    t: its.map((x, i) => `${i + 1}. ${strip(one(x))}`).join("\n\n")
+  };
+}
+
+const built = {};
+function build(lang, notes) {
+  const r = val("result");
+  const tpl = TPL[lang][r];
+  let html = "", text = [];
+  tpl.p.forEach(p => {
+    if (p === LIST) {
+      const l = listHTML(items(lang, notes));
+      html += l.h; text.push(l.t);
+    } else { html += `<p>${p}</p>`; text.push(strip(p)); }
+  });
+  built[lang] = { s: tpl.s, h: html, t: text.join("\n\n") };
+  const send = val("lang") === lang;
+  const email = $("#email").value.trim();
+  $("#mail-" + lang).className = "panel mail " + lang;
+  $("#mail-" + lang).innerHTML = `
+    <div class="mail-head">
+      <h2>${({ zh: "中文版", ko: "韓文版", th: "泰文版", en: "英文版" })[lang]} <span class="badge${send ? "" : " ref"}">${send ? "寄出這版" : "對照用"}</span></h2>
+      <div class="actions">
+        <button type="button" class="btn small" data-copy="${lang}-s">複製主旨</button>
+        <button type="button" class="btn small primary" data-copy="${lang}-b">複製內文</button>
+      </div>
+    </div>
+    ${send ? `<div class="to">收件人：${email ? esc(email) : "（未填）"}</div>` : ""}
+    <div class="subject" id="${lang}-subject">${esc(tpl.s)}</div>
+    <div class="body" id="${lang}-body">${html}</div>
+    <div class="toast" id="${lang}-toast" aria-live="polite"></div>`;
+}
+
+function update() {
+  const r = val("result");
+  $("#adjustSet").disabled = r !== "adjust";
+  const notes = [];
+  if (r === "adjust" && !selected.length) notes.push("「需調整」的信至少要有一條建議。");
+  const lang = val("lang");
+  // 寄出語言在前，非中文時附中文對照
+  const show = lang === "zh" ? ["zh"] : [lang, "zh"];
+  ["zh", "ko", "th", "en"].forEach(l => { $("#mail-" + l).hidden = !show.includes(l); });
+  show.forEach(l => { build(l, notes); $(".outs").insertBefore($("#mail-" + l), $(".foot")); });
+  $("#notes").innerHTML = r === "adjust" ? [...new Set(notes)].map(n => `<div class="note">${esc(n)}</div>`).join("") : "";
+}
+
+async function copy(lang, part, btn) {
+  const b = built[lang];
+  const toast = $(`#${lang}-toast`);
+  const done = (msg) => { toast.textContent = msg; setTimeout(() => { toast.textContent = ""; }, 2200); };
+  try {
+    if (part === "s") { await navigator.clipboard.writeText(b.s); }
+    else if (window.ClipboardItem) {
+      await navigator.clipboard.write([new ClipboardItem({
+        "text/html": new Blob([b.h], { type: "text/html" }),
+        "text/plain": new Blob([b.t], { type: "text/plain" })
+      })]);
+    } else { await navigator.clipboard.writeText(b.t); }
+    done(part === "s" ? "主旨已複製" : "內文已複製，貼進信件即可");
+  } catch (e) {
+    const el = $(`#${lang}-${part === "s" ? "subject" : "body"}`);
+    const range = document.createRange(); range.selectNodeContents(el);
+    const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(range);
+    let ok = false; try { ok = document.execCommand("copy"); } catch (_) {}
+    done(ok ? "已複製" : "已幫你選取文字，按 Ctrl/⌘ + C 複製");
+  }
+}
+
+document.addEventListener("change", (e) => {
+  const t = e.target;
+  if (t.dataset.code) {
+    const id = t.dataset.code;
+    selected = t.checked ? [...selected, id] : selected.filter(x => x !== id);
+    renderCodes(); renderOrder();
+  }
+  update();
+});
+document.addEventListener("input", (e) => {
+  const t = e.target;
+  if (t.dataset.n) { nums[t.dataset.n] = t.value; }
+  update();
+});
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("button"); if (!t) return;
+  if (t.dataset.copy) { const [l, p] = t.dataset.copy.split("-"); copy(l, p, t); return; }
+  if (t.dataset.up) { const i = +t.dataset.up; [selected[i - 1], selected[i]] = [selected[i], selected[i - 1]]; renderOrder(); update(); }
+  if (t.dataset.del) { selected = selected.filter(x => x !== t.dataset.del); renderCodes(); renderOrder(); update(); }
+  if (t.id === "reset") {
+    selected = []; for (const k in nums) delete nums[k];
+    $("#email").value = ""; $("#res-adjust").checked = true; $("#tg-n").checked = true;
+    renderCodes(); renderOrder(); update();
+  }
+});
+$("#email").value = "";
+renderCodes(); renderOrder(); update();
+
+// ---- 匯出與下載 ----
+let dl = null;
+const standalone = !(window.claude && window.claude.use);   // 離線版或放到自家伺服器的版本
+function exportMsg(m) { const t = $("#exportToast"); t.textContent = m; setTimeout(() => { if (t.textContent === m) t.textContent = ""; }, 3000); }
+
+async function saveFile(filename, data) {
+  if (dl) {
+    try { await dl.save({ filename, data }); exportMsg("已下載"); }
+    catch (e) {
+      if (e && e.code === "declined") return;
+      if (e && e.code === "rate_limited") { exportMsg("上一個下載視窗還開著，稍後再試"); return; }
+      exportMsg("這個環境無法下載");
+    }
+    return;
+  }
+  const blob = data instanceof Blob ? data : new Blob([data], { type: "text/plain;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = filename;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+function buildStandaloneHtml() {
+  const style = document.getElementById("appStyle").textContent;
+  return `<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LoveLat 回信產生器</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Sans+KR:wght@400;500;700&family=IBM+Plex+Mono:wght@500&family=Noto+Sans+Thai:wght@400;500;700&display=swap">
+<style>[hidden]{display:none!important}</style>
+<style id="appStyle">${style}</style>
+</head>
+<body>
+${WRAP_SRC}
+<script id="app">${APP_SRC}<\/script>
+</body>
+</html>
+`;
+}
+
+$("#dlHtml").addEventListener("click", () => saveFile("LoveLat回信產生器.html", buildStandaloneHtml()));
+
+// ---- 記錄到「LoveLat 審核回信紀錄」Google 試算表 ----
+// 線上版走 claude.ai 的 Google Sheets 連接器；下載的離線版走試算表裡部署的 Apps Script 網址
+const SHEET_ID = "1lR4J1x-SYm4ttft30l8MK_eLx9txVZA-FYtu67OED2g";
+const TAB = "回信紀錄";
+const GS = "Google Sheets";
+const LS_KEY = "lovelat-sheet-hook";
+let mcp = null;
+let hook = { url: "", token: "" };
+let pendingDup = "";   // 已提醒過重複的 email，第二次按才寫入
+let busy = false;
+
+function logMsg(m, err) {
+  const t = $("#logToast");
+  t.textContent = m; t.classList.toggle("err", !!err);
+}
+
+function today() {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Taipei", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+}
+
+// 依試算表第 1 列的標題對應欄位；試算表增刪欄位時不用改程式，「已寄出」欄永遠不會被寫到
+const EMAIL_H = "用戶 email";
+function recordFromForm() {
+  const r = val("result");
+  const codes = r === "adjust"
+    ? selected.map(id => { const c = CODES.find(x => x.id === id); return c.needN && nums[id] ? `${id}(${nums[id]})` : id; }).join(" ")
+    : "";
+  return {
+    "回信日期": today(),
+    [EMAIL_H]: $("#email").value.trim(),
+    "語言": ({ zh: "中", ko: "韓", th: "泰", en: "英" })[val("lang")],
+    "審核結果": ({ pass: "通過", adjust: "調整", fail: "未通過" })[r],
+    "對象": r === "adjust" ? ({ f: "女", m: "男", n: "" })[val("target")] : "",
+    "建議代碼": codes,
+    "照片建議": adviceText(r)
+  };
+}
+
+function colLetter(i) { let s = ""; i += 1; while (i) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; }
+
+// 「照片建議」欄：每條一行，只記代碼＋中文建議標題，不記說明文字
+function adviceText(r) {
+  if (r === "pass") return "通過｜照片無需調整";
+  if (r === "fail") return "未通過｜請重新上傳清晰的個人正面照片";
+  return selected.map(id => {
+    const d = CODES.find(x => x.id === id).zh;
+    return `${id}｜` + fill(d.t.replace(/\{n\}/g, nums[id] || "＿"), "zh");
+  }).join("\n");
+}
+
+function errText(e) {
+  const code = e && e.code;
+  if (code === "needs_reauth") return "Google Sheets 的連線過期了，請到 claude.ai 設定 → 連接器重新連接後再按一次。";
+  if (code === "server_not_connected" || code === "selection_required") return "這個帳號還沒連接 Google Sheets，請到 claude.ai 設定 → 連接器新增後再按一次。";
+  if (code === "not_in_manifest" || code === "approval_required") return "這個頁面還沒被允許使用 Google Sheets，按下按鈕時請在跳出的視窗選允許。";
+  if (code === "tool_error") return "試算表拒絕了這次寫入（可能是分頁「回信紀錄」改名或檔案沒有權限）。";
+  if (code === "bad_token") return "試算表密碼不對，請在上方「試算表連線設定」重新貼一次。";
+  if (code === "no_tab") return "找不到分頁「回信紀錄」，請確認分頁名稱沒有被改掉。";
+  if (code === "no_email_col") return "試算表第 1 列找不到「用戶 email」這個標題，請確認標題沒有被改掉。";
+  if (code === "bad_request") return "試算表的 Apps Script 還是舊版，請換成新版程式並更新部署。";
+  if (code === "network") return "連不到試算表。請確認有網路，再打開試算表看最後一列有沒有寫進去，沒有再重按。";
+  return "沒有確定寫入成功，請先打開試算表看最後一列，再決定要不要重按。";
+}
+
+async function writeViaMcp(rec, force) {
+  const head = await mcp.callTool(GS, "get_values", { spreadsheetId: SHEET_ID, range: `${TAB}!1:1` }, { cache: false });
+  const headers = (((head.payload && head.payload.values) || [])[0] || []).map(x => String(x).trim());
+  const ec = headers.indexOf(EMAIL_H);
+  if (ec < 0) throw { code: "no_email_col" };
+  const L = colLetter(ec);
+  const got = await mcp.callTool(GS, "get_values", { spreadsheetId: SHEET_ID, range: `${TAB}!${L}:${L}` }, { cache: false });
+  const vals = (got.payload && got.payload.values) || [];
+  let last = 1;
+  vals.forEach((v, i) => { if (String(v[0] || "").trim()) last = i + 1; });
+  const email = rec[EMAIL_H].toLowerCase();
+  if (!force && vals.slice(1).some(v => String(v[0] || "").trim().toLowerCase() === email)) return { dup: true };
+  let lastCol = -1;
+  const row = headers.map((h, i) => { if (h in rec) { lastCol = i; return rec[h]; } return null; });
+  const next = last + 1;
+  await mcp.callTool(GS, "update_values", { spreadsheetId: SHEET_ID, range: `${TAB}!A${next}:${colLetter(lastCol)}${next}`, values: [row.slice(0, lastCol + 1)] }, { cache: false });
+  return { row: next };
+}
+
+async function callHook(method, payload) {
+  let res;
+  try {
+    res = method === "GET"
+      ? await fetch(hook.url + (hook.url.includes("?") ? "&" : "?") + "token=" + encodeURIComponent(hook.token))
+      : await fetch(hook.url, { method: "POST", body: JSON.stringify(Object.assign({ token: hook.token }, payload)) });
+  } catch (_) { throw { code: "network" }; }
+  try { return await res.json(); } catch (_) { throw { code: "bad_response" }; }
+}
+
+async function writeViaHook(rec, force) {
+  const data = await callHook("POST", { record: rec, force });
+  if (data.ok) return { row: data.row };
+  if (data.error === "duplicate") return { dup: true };
+  throw { code: data.error || "bad_response" };
+}
+
+function refreshLogButton() {
+  $("#logNext").hidden = !(mcp || (hook.url && hook.token));
+}
+
+async function logAndNext() {
+  if (busy) return;
+  const rec = recordFromForm();
+  const email = rec[EMAIL_H];
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { logMsg("請先填好收件人 email。", true); return; }
+  if (val("result") === "adjust" && !selected.length) { logMsg("「需調整」至少要選一條建議。", true); return; }
+  if (val("result") === "adjust" && selected.some(id => CODES.find(x => x.id === id).needN && !nums[id])) { logMsg("有建議還沒填照片序號。", true); return; }
+
+  const force = pendingDup === email.toLowerCase();
+  busy = true; $("#logNext").disabled = true; logMsg("寫入中…");
+  try {
+    const r = mcp ? await writeViaMcp(rec, force) : await writeViaHook(rec, force);
+    if (r.dup) {
+      pendingDup = email.toLowerCase();
+      logMsg(`${email} 之前已經記錄過。確定要再記一筆，就再按一次。`, true);
+      return;
+    }
+    pendingDup = "";
+    $("#reset").click();
+    logMsg(`已記錄 ${email}（第 ${r.row} 列），可以填下一位了。`);
+  } catch (e) {
+    logMsg(errText(e), true);
+  } finally {
+    busy = false; $("#logNext").disabled = false;
+  }
+}
+
+$("#logNext").addEventListener("click", logAndNext);
+$("#email").addEventListener("input", () => { pendingDup = ""; });
+
+if (!standalone) {
+  Promise.resolve(window.claude.use("mcp")).then(ns => { mcp = ns; refreshLogButton(); }).catch(() => {});
+} else {
+  // 離線版：顯示連線設定，讀回這台電腦上次存的網址和密碼
+  try { const s = JSON.parse(localStorage.getItem(LS_KEY) || "null"); if (s && s.url && s.token) hook = s; } catch (_) {}
+  const box = $("#sheetSetup");
+  box.hidden = false;
+  box.open = !(hook.url && hook.token);
+  $("#hookUrl").value = hook.url;
+  $("#hookToken").value = hook.token;
+  refreshLogButton();
+
+  $("#hookSave").addEventListener("click", async () => {
+    const t = $("#hookToast");
+    const say = (m, err) => { t.textContent = m; t.classList.toggle("err", !!err); };
+    const url = $("#hookUrl").value.trim();
+    const token = $("#hookToken").value.trim();
+    if (!/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec$/.test(url)) { say("網址格式不對，應該是 https://script.google.com/macros/s/……/exec。", true); return; }
+    if (!token) { say("請填密碼。", true); return; }
+    hook = { url, token };
+    say("測試連線中…");
+    try {
+      const d = await callHook("GET");
+      if (!d.ok) throw { code: d.error || "bad_response" };
+      let kept = false;
+      try { localStorage.setItem(LS_KEY, JSON.stringify(hook)); kept = true; } catch (_) {}
+      say(`連線成功，試算表目前有 ${d.count} 筆紀錄。` + (kept ? "設定已存在這台電腦。" : "這個瀏覽器不讓檔案記住設定，下次打開要再貼一次。"));
+      box.open = false;
+    } catch (e) {
+      say(errText(e), true);
+    }
+    refreshLogButton();
+  });
+}
+
+if (standalone) {
+  $("#exports").hidden = false;
+} else {
+  Promise.resolve(window.claude && window.claude.use ? window.claude.use("downloads") : null).then(ns => {
+    dl = ns;
+    $("#exports").hidden = !dl;
+  }).catch(() => {});
+}
+</script>
+</body>
+</html>
